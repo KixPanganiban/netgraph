@@ -20,7 +20,44 @@ pub fn run(gpa: std.mem.Allocator, io: Io) !void {
     defer client.deinit();
 
     const uri = try std.Uri.parse(probe_url);
+    runCycle(gpa, io, &client, uri) catch {
+        std.process.exit(1);
+    };
+}
 
+pub fn runAuto(gpa: std.mem.Allocator, io: Io, interval_secs: u64, freq: []const u8) !void {
+    var out_buf: [128]u8 = undefined;
+    var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
+    try stdout.interface.print("Running every {s}. Ctrl + C to stop.\n", .{freq});
+    try stdout.interface.flush();
+
+    var client: http.Client = .{ .allocator = gpa, .io = io };
+    defer client.deinit();
+
+    const uri = try std.Uri.parse(probe_url);
+
+    while (true) {
+        runCycle(gpa, io, &client, uri) catch {};
+        Io.sleep(io, .fromSeconds(@intCast(interval_secs)), .awake) catch |err| switch (err) {
+            error.Canceled => return,
+        };
+    }
+}
+
+pub fn parseFreq(s: []const u8) !u64 {
+    if (s.len < 2) return error.InvalidFreq;
+    const unit = s[s.len - 1];
+    const num = std.fmt.parseInt(u64, s[0 .. s.len - 1], 10) catch return error.InvalidFreq;
+    if (num == 0) return error.InvalidFreq;
+    return switch (unit) {
+        's' => num,
+        'm' => num * 60,
+        'h' => num * 60 * 60,
+        else => error.InvalidFreq,
+    };
+}
+
+fn runCycle(gpa: std.mem.Allocator, io: Io, client: *http.Client, uri: std.Uri) !void {
     var seed_buf: [8]u8 = undefined;
     Io.random(io, &seed_buf);
     var prng = std.Random.DefaultPrng.init(std.mem.readInt(u64, &seed_buf, .little));
@@ -28,7 +65,7 @@ pub fn run(gpa: std.mem.Allocator, io: Io) !void {
 
     var attempt: u8 = 1;
     while (attempt <= max_attempts) : (attempt += 1) {
-        const result = attemptOnce(gpa, io, &client, uri) catch |err| {
+        const result = attemptOnce(gpa, io, client, uri) catch |err| {
             const wall = Io.Clock.Timestamp.now(io, .real);
             var ts_buf: [32]u8 = undefined;
             const ts = try history_store.formatUtcIso(&ts_buf, wall.raw.toSeconds());
@@ -39,7 +76,7 @@ pub fn run(gpa: std.mem.Allocator, io: Io) !void {
 
             if (attempt == max_attempts) {
                 std.log.err("probe failed after {d} attempts: {s}", .{ max_attempts, err_name });
-                std.process.exit(1);
+                return error.ProbeFailed;
             }
 
             const delay_ms = jitteredBackoffMs(attempt, rng);

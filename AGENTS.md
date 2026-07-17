@@ -18,6 +18,7 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 | argv | behavior |
 |---|---|
 | (none) | HTTPS GET `https://www.google.com/`; 3 tries w/ jittered backoff; append ok/fail JSONL samples |
+| `--auto --freq <Ns|Nm|Nh>` | probe forever at the given interval; Ctrl+C to stop |
 | `history` | 7-day samples/hour heatmap |
 | `history --daily` | 13-week samples/day heatmap |
 | `history --table` | dump `history.jsonl` |
@@ -38,6 +39,7 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 ```bash
 zig build
 ./zig-out/bin/netgraph
+./zig-out/bin/netgraph --auto --freq 15m
 ./zig-out/bin/netgraph history
 ./zig-out/bin/netgraph history --daily
 ./zig-out/bin/netgraph history --table
