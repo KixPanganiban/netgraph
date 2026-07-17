@@ -24,4 +24,4 @@ zig build            # build → zig-out/bin/netgraph
 zig build run -- history --table
 ```
 
-Single source file: `src/main.zig`. Uses `std.http.Client` (no curl). `history.jsonl` and build artifacts are gitignored.
+Sources under `src/` (`main`, `probe`, `history`, `stats`, plus `history_store` / `tui` helpers). Uses `std.http.Client` (no curl). `history.jsonl` and build artifacts are gitignored.

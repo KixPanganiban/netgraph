@@ -1,0 +1,163 @@
+const std = @import("std");
+const Io = std.Io;
+const epoch = std.time.epoch;
+const history_store = @import("history_store.zig");
+const tui = @import("tui.zig");
+
+const weeks_shown = 13;
+const hourly_days_shown = 7;
+
+pub fn run(gpa: std.mem.Allocator, io: Io, args: []const []const u8) !void {
+    var table = false;
+    var daily = false;
+    for (args) |a| {
+        if (std.mem.eql(u8, a, "--table")) {
+            table = true;
+        } else if (std.mem.eql(u8, a, "--daily")) {
+            daily = true;
+        } else {
+            std.log.err("unknown history flag: {s}", .{a});
+            std.process.exit(2);
+        }
+    }
+    if (table) try runTable(gpa, io) else if (daily) try runDaily(gpa, io) else try runHourly(gpa, io);
+}
+
+fn runTable(gpa: std.mem.Allocator, io: Io) !void {
+    const samples = try history_store.load(gpa, io);
+    defer history_store.free(gpa, samples);
+
+    var out_buf: [1024]u8 = undefined;
+    var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
+    const w = &stdout.interface;
+
+    try w.print("{s:<22} {s:>12} {s:>14}\n", .{ "timestamp", "latency_ms", "download_bps" });
+    try w.print("{s:-<22} {s:-<12} {s:-<14}\n", .{ "", "", "" });
+    for (samples) |s| {
+        try w.print("{s:<22} {d:>12.1} {d:>14.0}\n", .{ s.ts, s.latency_ms, s.download_bps });
+    }
+    if (samples.len == 0) try w.print("(no samples yet)\n", .{});
+    try w.flush();
+}
+
+fn runHourly(gpa: std.mem.Allocator, io: Io) !void {
+    const samples = try history_store.load(gpa, io);
+    defer history_store.free(gpa, samples);
+
+    const now_secs = Io.Clock.Timestamp.now(io, .real).raw.toSeconds();
+    const today = (epoch.EpochSeconds{ .secs = @intCast(@max(now_secs, 0)) }).getEpochDay().day;
+    const start_day: u47 = if (today + 1 >= hourly_days_shown) today + 1 - hourly_days_shown else 0;
+
+    var counts: [hourly_days_shown * 24]u32 = .{0} ** (hourly_days_shown * 24);
+    var max_count: u32 = 0;
+    for (samples) |s| {
+        const secs = history_store.parseIsoToSecs(s.ts) orelse continue;
+        const es: epoch.EpochSeconds = .{ .secs = secs };
+        const day = es.getEpochDay().day;
+        if (day < start_day or day > today) continue;
+        const hour: u32 = es.getDaySeconds().getHoursIntoDay();
+        const idx: usize = @intCast((day - start_day) * 24 + hour);
+        counts[idx] += 1;
+        if (counts[idx] > max_count) max_count = counts[idx];
+    }
+
+    var out_buf: [4096]u8 = undefined;
+    var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
+    const w = &stdout.interface;
+
+    try w.print("netgraph activity (last {d} days, samples/hour)\n\n", .{hourly_days_shown});
+
+    try w.writeAll("    ");
+    var day_i: u32 = 0;
+    while (day_i < hourly_days_shown) : (day_i += 1) {
+        const abs_day = start_day + day_i;
+        const md = (epoch.EpochDay{ .day = abs_day }).calculateYearDay().calculateMonthDay();
+        try w.print("{d:0>2} ", .{md.day_index + 1});
+    }
+    try w.writeAll("\n");
+
+    var hour: u32 = 0;
+    while (hour < 24) : (hour += 1) {
+        if (hour % 3 == 0) try w.print("{d:0>2}  ", .{hour}) else try w.writeAll("    ");
+        var day: u32 = 0;
+        while (day < hourly_days_shown) : (day += 1) {
+            const idx: usize = day * 24 + hour;
+            try w.print("{s}  ", .{tui.levelGlyph(counts[idx], max_count)});
+        }
+        try w.writeAll("\n");
+    }
+    try tui.printLegend(w);
+    try w.flush();
+}
+
+fn runDaily(gpa: std.mem.Allocator, io: Io) !void {
+    const samples = try history_store.load(gpa, io);
+    defer history_store.free(gpa, samples);
+
+    const now_secs = Io.Clock.Timestamp.now(io, .real).raw.toSeconds();
+    const today = (epoch.EpochSeconds{ .secs = @intCast(@max(now_secs, 0)) }).getEpochDay().day;
+    const days_total: u32 = weeks_shown * 7;
+    const start_day: u47 = if (today + 1 >= days_total) today + 1 - days_total else 0;
+
+    var counts: [weeks_shown * 7]u32 = .{0} ** (weeks_shown * 7);
+    var max_count: u32 = 0;
+    for (samples) |s| {
+        const secs = history_store.parseIsoToSecs(s.ts) orelse continue;
+        const day = (epoch.EpochSeconds{ .secs = secs }).getEpochDay().day;
+        if (day < start_day or day > today) continue;
+        const idx: usize = @intCast(day - start_day);
+        counts[idx] += 1;
+        if (counts[idx] > max_count) max_count = counts[idx];
+    }
+
+    var out_buf: [2048]u8 = undefined;
+    var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
+    const w = &stdout.interface;
+
+    try w.print("netgraph activity (last {d} weeks, samples/day)\n\n", .{weeks_shown});
+
+    const labels = [_][]const u8{ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+    const start_weekday = tui.weekdayMonday0(start_day);
+    const pad: u32 = start_weekday;
+    const cells = pad + days_total;
+    const cols = (cells + 6) / 7;
+
+    var grid: [7][weeks_shown + 1]u32 = undefined;
+    for (&grid) |*row| @memset(std.mem.asBytes(row), 0);
+
+    var d: u32 = 0;
+    while (d < days_total) : (d += 1) {
+        const abs_day = start_day + d;
+        const wd = tui.weekdayMonday0(abs_day);
+        const week: usize = @intCast((pad + d) / 7);
+        if (week < cols) grid[wd][week] = counts[d];
+    }
+
+    try w.writeAll("    ");
+    var week_i: usize = 0;
+    while (week_i < cols) : (week_i += 1) {
+        const day_offset: i64 = @as(i64, @intCast(week_i * 7)) - @as(i64, @intCast(pad));
+        if (day_offset < 0) {
+            try w.writeAll("  ");
+            continue;
+        }
+        const abs = start_day + @as(u32, @intCast(day_offset));
+        const md = (epoch.EpochDay{ .day = abs }).calculateYearDay().calculateMonthDay();
+        if (md.day_index + 1 <= 7) {
+            try w.print("{s:<2}", .{tui.monthAbbrev(md.month)});
+        } else try w.writeAll("  ");
+    }
+    try w.writeAll("\n");
+
+    var row: usize = 0;
+    while (row < 7) : (row += 1) {
+        if (row % 2 == 0) try w.print("{s:<4}", .{labels[row]}) else try w.writeAll("    ");
+        var col: usize = 0;
+        while (col < cols) : (col += 1) {
+            try w.print("{s} ", .{tui.levelGlyph(grid[row][col], max_count)});
+        }
+        try w.writeAll("\n");
+    }
+    try tui.printLegend(w);
+    try w.flush();
+}

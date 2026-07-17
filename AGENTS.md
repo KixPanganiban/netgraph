@@ -1,6 +1,17 @@
 # AGENTS.md
 
-Zig 0.16 CLI. One binary, one source file (`src/main.zig`). Prefer the smallest change that still compiles and runs.
+Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the smallest change that still compiles and runs.
+
+## Layout
+
+| file | role |
+|---|---|
+| `src/main.zig` | argv dispatch |
+| `src/probe.zig` | default HTTPS probe command |
+| `src/history.zig` | `history` command (hourly/daily/table) |
+| `src/stats.zig` | `stats` command |
+| `src/history_store.zig` | `history.jsonl` load/append + timestamp helpers |
+| `src/tui.zig` | shared terminal printing (glyphs, formatting, metrics) |
 
 ## Commands
 
