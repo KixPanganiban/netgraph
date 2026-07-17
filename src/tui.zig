@@ -10,13 +10,11 @@ pub fn formatBps(buf: []u8, bps: f64) []const u8 {
     return std.fmt.bufPrint(buf, "{d:.2}{s}", .{ value, units[unit] }) catch "?";
 }
 
-pub fn levelGlyph(count: u32, max_count: u32) []const u8 {
+pub fn levelGlyph(count: u32) []const u8 {
     if (count == 0) return "·";
-    if (max_count == 0) return "·";
-    const pct = @as(f64, @floatFromInt(count)) / @as(f64, @floatFromInt(max_count));
-    if (pct <= 0.25) return "░";
-    if (pct <= 0.50) return "▒";
-    if (pct <= 0.75) return "▓";
+    if (count == 1) return "░";
+    if (count == 2) return "▒";
+    if (count <= 4) return "▓";
     return "█";
 }
 
@@ -44,10 +42,10 @@ pub fn monthAbbrev(m: epoch.Month) []const u8 {
 
 pub fn printLegend(w: *Io.Writer) !void {
     try w.print("\nless {s} {s} {s} {s} more\n", .{
-        levelGlyph(0, 1),
-        levelGlyph(1, 4),
-        levelGlyph(2, 4),
-        levelGlyph(4, 4),
+        levelGlyph(0),
+        levelGlyph(1),
+        levelGlyph(2),
+        levelGlyph(5),
     });
 }
 
