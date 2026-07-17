@@ -31,10 +31,26 @@ fn runTable(gpa: std.mem.Allocator, io: Io) !void {
     var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
     const w = &stdout.interface;
 
-    try w.print("{s:<22} {s:>12} {s:>14}\n", .{ "timestamp", "latency_ms", "download_bps" });
-    try w.print("{s:-<22} {s:-<12} {s:-<14}\n", .{ "", "", "" });
+    try w.print("{s:<22} {s:<6} {s:>12} {s:>14} {s}\n", .{ "timestamp", "status", "latency_ms", "download_bps", "detail" });
+    try w.print("{s:-<22} {s:-<6} {s:-<12} {s:-<14} {s:-<24}\n", .{ "", "", "", "", "" });
     for (samples) |s| {
-        try w.print("{s:<22} {d:>12.1} {d:>14.0}\n", .{ s.ts, s.latency_ms, s.download_bps });
+        if (s.isOk()) {
+            try w.print("{s:<22} {s:<6} {d:>12.1} {d:>14.0}\n", .{
+                s.ts,
+                "ok",
+                s.latency_ms orelse 0,
+                s.download_bps orelse 0,
+            });
+        } else {
+            try w.print("{s:<22} {s:<6} {s:>12} {s:>14} {s} attempt={d}\n", .{
+                s.ts,
+                "FAIL",
+                "-",
+                "-",
+                s.err orelse "unknown",
+                s.attempt orelse 0,
+            });
+        }
     }
     if (samples.len == 0) try w.print("(no samples yet)\n", .{});
     try w.flush();

@@ -17,7 +17,7 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 
 | argv | behavior |
 |---|---|
-| (none) | HTTPS GET `https://www.google.com/`; append JSONL sample |
+| (none) | HTTPS GET `https://www.google.com/`; 3 tries w/ jittered backoff; append ok/fail JSONL samples |
 | `history` | 7-day samples/hour heatmap |
 | `history --daily` | 13-week samples/day heatmap |
 | `history --table` | dump `history.jsonl` |
@@ -28,6 +28,7 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 - Target Zig **0.16** Io/`std.process.Init` APIs — do not regress to 0.13/0.14 patterns.
 - HTTP via `std.http.Client` only. No process spawn for probes.
 - Latency = time to response head; download speed = decompressed body bytes / body transfer time.
+- Probe retries: 3 attempts, full-jitter backoff (`random(0, 500ms * 2^(attempt-1))`) between failures; every failed attempt is appended to `history.jsonl` and printed; exit 1 if all fail.
 - Fail loud. No silent fallbacks on network/parse/IO errors.
 - Keep the surface area flat: no new modules/deps unless the change clearly needs them.
 - `history.jsonl` is runtime state (cwd). Never commit it.

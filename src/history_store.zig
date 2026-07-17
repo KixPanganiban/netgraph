@@ -6,11 +6,17 @@ pub const path = "history.jsonl";
 
 pub const Sample = struct {
     ts: []const u8,
-    latency_ms: f64,
-    download_bps: f64,
+    latency_ms: ?f64 = null,
+    download_bps: ?f64 = null,
+    err: ?[]const u8 = null,
+    attempt: ?u8 = null,
+
+    pub fn isOk(self: Sample) bool {
+        return self.err == null;
+    }
 };
 
-pub fn append(io: Io, sample: Sample) !void {
+pub fn appendOk(io: Io, ts: []const u8, latency_ms: f64, download_bps: f64) !void {
     const file = try Io.Dir.cwd().createFile(io, path, .{ .truncate = false });
     defer file.close(io);
 
@@ -20,7 +26,22 @@ pub fn append(io: Io, sample: Sample) !void {
     try writer.seekTo(end);
     try writer.interface.print(
         "{{\"ts\":\"{s}\",\"latency_ms\":{d:.3},\"download_bps\":{d:.3}}}\n",
-        .{ sample.ts, sample.latency_ms, sample.download_bps },
+        .{ ts, latency_ms, download_bps },
+    );
+    try writer.interface.flush();
+}
+
+pub fn appendErr(io: Io, ts: []const u8, err_name: []const u8, attempt: u8) !void {
+    const file = try Io.Dir.cwd().createFile(io, path, .{ .truncate = false });
+    defer file.close(io);
+
+    const end = try file.length(io);
+    var file_buf: [256]u8 = undefined;
+    var writer: Io.File.Writer = .init(file, io, &file_buf);
+    try writer.seekTo(end);
+    try writer.interface.print(
+        "{{\"ts\":\"{s}\",\"err\":\"{s}\",\"attempt\":{d}}}\n",
+        .{ ts, err_name, attempt },
     );
     try writer.interface.flush();
 }
@@ -40,7 +61,7 @@ pub fn load(gpa: std.mem.Allocator, io: Io) ![]Sample {
 
     var list: std.ArrayList(Sample) = .empty;
     errdefer {
-        for (list.items) |s| gpa.free(s.ts);
+        for (list.items) |s| freeSample(gpa, s);
         list.deinit(gpa);
     }
 
@@ -56,13 +77,20 @@ pub fn load(gpa: std.mem.Allocator, io: Io) ![]Sample {
             .ts = try gpa.dupe(u8, parsed.value.ts),
             .latency_ms = parsed.value.latency_ms,
             .download_bps = parsed.value.download_bps,
+            .err = if (parsed.value.err) |e| try gpa.dupe(u8, e) else null,
+            .attempt = parsed.value.attempt,
         });
     }
     return try list.toOwnedSlice(gpa);
 }
 
+fn freeSample(gpa: std.mem.Allocator, s: Sample) void {
+    gpa.free(s.ts);
+    if (s.err) |e| gpa.free(e);
+}
+
 pub fn free(gpa: std.mem.Allocator, samples: []Sample) void {
-    for (samples) |s| gpa.free(s.ts);
+    for (samples) |s| freeSample(gpa, s);
     gpa.free(samples);
 }
 

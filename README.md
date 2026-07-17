@@ -15,7 +15,7 @@ zig build
 ./zig-out/bin/netgraph stats        # mean/median/max/p90/p95 (last 30 days)
 ```
 
-Samples land in `history.jsonl` (cwd). Each line: `ts`, `latency_ms` (TTFB), `download_bps` (body bytes / transfer time).
+Samples land in `history.jsonl` (cwd). Success lines: `ts`, `latency_ms` (TTFB), `download_bps`. Failure lines: `ts`, `err`, `attempt`. The default probe retries up to 3 times with jittered backoff and logs each failed attempt.
 
 ## Development
 

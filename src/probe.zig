@@ -5,6 +5,15 @@ const history_store = @import("history_store.zig");
 const tui = @import("tui.zig");
 
 const probe_url = "https://www.google.com/";
+const max_attempts: u8 = 3;
+const backoff_base_ms: u64 = 500;
+
+const ProbeOk = struct {
+    latency_ms: f64,
+    download_bps: f64,
+    bytes: u64,
+    status: u16,
+};
 
 pub fn run(gpa: std.mem.Allocator, io: Io) !void {
     var client: http.Client = .{ .allocator = gpa, .io = io };
@@ -12,6 +21,51 @@ pub fn run(gpa: std.mem.Allocator, io: Io) !void {
 
     const uri = try std.Uri.parse(probe_url);
 
+    var seed_buf: [8]u8 = undefined;
+    Io.random(io, &seed_buf);
+    var prng = std.Random.DefaultPrng.init(std.mem.readInt(u64, &seed_buf, .little));
+    const rng = prng.random();
+
+    var attempt: u8 = 1;
+    while (attempt <= max_attempts) : (attempt += 1) {
+        const result = attemptOnce(gpa, io, &client, uri) catch |err| {
+            const wall = Io.Clock.Timestamp.now(io, .real);
+            var ts_buf: [32]u8 = undefined;
+            const ts = try history_store.formatUtcIso(&ts_buf, wall.raw.toSeconds());
+            const err_name = @errorName(err);
+
+            try history_store.appendErr(io, ts, err_name, attempt);
+            try printFail(io, ts, attempt, err_name);
+
+            if (attempt == max_attempts) {
+                std.log.err("probe failed after {d} attempts: {s}", .{ max_attempts, err_name });
+                std.process.exit(1);
+            }
+
+            const delay_ms = jitteredBackoffMs(attempt, rng);
+            try printRetry(io, delay_ms);
+            try Io.sleep(io, .fromMilliseconds(@intCast(delay_ms)), .awake);
+            continue;
+        };
+
+        const wall = Io.Clock.Timestamp.now(io, .real);
+        var ts_buf: [32]u8 = undefined;
+        const ts = try history_store.formatUtcIso(&ts_buf, wall.raw.toSeconds());
+
+        try history_store.appendOk(io, ts, result.latency_ms, result.download_bps);
+        try printOk(io, ts, result);
+        return;
+    }
+}
+
+fn jitteredBackoffMs(failed_attempt: u8, rng: std.Random) u64 {
+    // Full jitter: uniform in [0, base * 2^(attempt-1)].
+    const shift: u6 = @intCast(failed_attempt - 1);
+    const cap = backoff_base_ms << shift;
+    return rng.intRangeAtMost(u64, 0, cap);
+}
+
+fn attemptOnce(gpa: std.mem.Allocator, io: Io, client: *http.Client, uri: std.Uri) !ProbeOk {
     const t0 = Io.Clock.Timestamp.now(io, .awake);
     var req = try client.request(.GET, uri, .{
         .redirect_behavior = @enumFromInt(5),
@@ -51,24 +105,40 @@ pub fn run(gpa: std.mem.Allocator, io: Io) !void {
     const download_secs = @max(@as(f64, @floatFromInt(download_ns)) / @as(f64, @floatFromInt(std.time.ns_per_s)), 1e-9);
     const download_bps = bytes / download_secs;
 
-    const wall = Io.Clock.Timestamp.now(io, .real);
-    var ts_buf: [32]u8 = undefined;
-    const ts = try history_store.formatUtcIso(&ts_buf, wall.raw.toSeconds());
-
-    try history_store.append(io, .{
-        .ts = ts,
+    return .{
         .latency_ms = latency_ms,
         .download_bps = download_bps,
-    });
+        .bytes = discarding.fullCount(),
+        .status = @intFromEnum(response.head.status),
+    };
+}
 
+fn printOk(io: Io, ts: []const u8, result: ProbeOk) !void {
     var speed_buf: [32]u8 = undefined;
-    const speed = tui.formatBps(&speed_buf, download_bps);
+    const speed = tui.formatBps(&speed_buf, result.download_bps);
 
     var out_buf: [256]u8 = undefined;
     var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
     try stdout.interface.print(
-        "{s}  latency={d:.1}ms  download={s}/s  bytes={d}  status={d}\n",
-        .{ ts, latency_ms, speed, discarding.fullCount(), @intFromEnum(response.head.status) },
+        "{s}  ok  latency={d:.1}ms  download={s}/s  bytes={d}  status={d}\n",
+        .{ ts, result.latency_ms, speed, result.bytes, result.status },
     );
+    try stdout.interface.flush();
+}
+
+fn printFail(io: Io, ts: []const u8, attempt: u8, err_name: []const u8) !void {
+    var out_buf: [256]u8 = undefined;
+    var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
+    try stdout.interface.print(
+        "{s}  FAIL  attempt={d}/{d}  error={s}\n",
+        .{ ts, attempt, max_attempts, err_name },
+    );
+    try stdout.interface.flush();
+}
+
+fn printRetry(io: Io, delay_ms: u64) !void {
+    var out_buf: [128]u8 = undefined;
+    var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
+    try stdout.interface.print("retrying in {d}ms\n", .{delay_ms});
     try stdout.interface.flush();
 }

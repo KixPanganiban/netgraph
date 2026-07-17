@@ -18,10 +18,13 @@ pub fn run(gpa: std.mem.Allocator, io: Io) !void {
     defer spd.deinit(gpa);
 
     for (samples) |s| {
+        if (!s.isOk()) continue;
+        const latency = s.latency_ms orelse continue;
+        const download = s.download_bps orelse continue;
         const secs = history_store.parseIsoToSecs(s.ts) orelse continue;
         if (@as(i64, @intCast(secs)) < cutoff) continue;
-        try lat.append(gpa, s.latency_ms);
-        try spd.append(gpa, s.download_bps);
+        try lat.append(gpa, latency);
+        try spd.append(gpa, download);
     }
 
     var out_buf: [1024]u8 = undefined;
