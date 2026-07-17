@@ -9,7 +9,8 @@ Requires Zig 0.16+.
 ```bash
 zig build
 ./zig-out/bin/netgraph              # probe; appends to history.jsonl
-./zig-out/bin/netgraph history      # terminal activity graph
+./zig-out/bin/netgraph history      # hourly activity graph (last 7 days)
+./zig-out/bin/netgraph history --daily
 ./zig-out/bin/netgraph history --table
 ./zig-out/bin/netgraph stats        # mean/median/max/p90/p95 (last 30 days)
 ```

@@ -6,6 +6,7 @@ const epoch = std.time.epoch;
 const history_path = "history.jsonl";
 const probe_url = "https://www.google.com/";
 const weeks_shown = 13;
+const hourly_days_shown = 7;
 const stats_days: i64 = 30;
 
 const Sample = struct {
@@ -28,15 +29,18 @@ pub fn main(init: std.process.Init) !void {
     const cmd = args[1];
     if (std.mem.eql(u8, cmd, "history")) {
         var table = false;
+        var daily = false;
         for (args[2..]) |a| {
             if (std.mem.eql(u8, a, "--table")) {
                 table = true;
+            } else if (std.mem.eql(u8, a, "--daily")) {
+                daily = true;
             } else {
                 std.log.err("unknown history flag: {s}", .{a});
                 std.process.exit(2);
             }
         }
-        if (table) try cmdHistoryTable(gpa, io) else try cmdHistoryGraph(gpa, io);
+        if (table) try cmdHistoryTable(gpa, io) else if (daily) try cmdHistoryDaily(gpa, io) else try cmdHistoryHourly(gpa, io);
         return;
     }
     if (std.mem.eql(u8, cmd, "stats")) {
@@ -44,7 +48,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    std.log.err("usage: netgraph | netgraph history [--table] | netgraph stats", .{});
+    std.log.err("usage: netgraph | netgraph history [--daily|--table] | netgraph stats", .{});
     std.process.exit(2);
 }
 
@@ -213,7 +217,62 @@ fn cmdHistoryTable(gpa: std.mem.Allocator, io: Io) !void {
     try w.flush();
 }
 
-fn cmdHistoryGraph(gpa: std.mem.Allocator, io: Io) !void {
+fn cmdHistoryHourly(gpa: std.mem.Allocator, io: Io) !void {
+    const samples = try loadSamples(gpa, io);
+    defer freeSamples(gpa, samples);
+
+    const now_secs = Io.Clock.Timestamp.now(io, .real).raw.toSeconds();
+    const today = (epoch.EpochSeconds{ .secs = @intCast(@max(now_secs, 0)) }).getEpochDay().day;
+    const start_day: u47 = if (today + 1 >= hourly_days_shown) today + 1 - hourly_days_shown else 0;
+
+    var counts: [hourly_days_shown * 24]u32 = .{0} ** (hourly_days_shown * 24);
+    var max_count: u32 = 0;
+    for (samples) |s| {
+        const secs = parseIsoToSecs(s.ts) orelse continue;
+        const es: epoch.EpochSeconds = .{ .secs = secs };
+        const day = es.getEpochDay().day;
+        if (day < start_day or day > today) continue;
+        const hour: u32 = es.getDaySeconds().getHoursIntoDay();
+        const idx: usize = @intCast((day - start_day) * 24 + hour);
+        counts[idx] += 1;
+        if (counts[idx] > max_count) max_count = counts[idx];
+    }
+
+    var out_buf: [4096]u8 = undefined;
+    var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
+    const w = &stdout.interface;
+
+    try w.print("netgraph activity (last {d} days, samples/hour)\n\n", .{hourly_days_shown});
+
+    try w.writeAll("    ");
+    var day_i: u32 = 0;
+    while (day_i < hourly_days_shown) : (day_i += 1) {
+        const abs_day = start_day + day_i;
+        const md = (epoch.EpochDay{ .day = abs_day }).calculateYearDay().calculateMonthDay();
+        try w.print("{d:0>2} ", .{md.day_index + 1});
+    }
+    try w.writeAll("\n");
+
+    var hour: u32 = 0;
+    while (hour < 24) : (hour += 1) {
+        if (hour % 3 == 0) try w.print("{d:0>2}  ", .{hour}) else try w.writeAll("    ");
+        var day: u32 = 0;
+        while (day < hourly_days_shown) : (day += 1) {
+            const idx: usize = day * 24 + hour;
+            try w.print("{s}  ", .{levelGlyph(counts[idx], max_count)});
+        }
+        try w.writeAll("\n");
+    }
+    try w.print("\nless {s} {s} {s} {s} more\n", .{
+        levelGlyph(0, 1),
+        levelGlyph(1, 4),
+        levelGlyph(2, 4),
+        levelGlyph(4, 4),
+    });
+    try w.flush();
+}
+
+fn cmdHistoryDaily(gpa: std.mem.Allocator, io: Io) !void {
     const samples = try loadSamples(gpa, io);
     defer freeSamples(gpa, samples);
 
