@@ -7,7 +7,8 @@ Zig 0.16 CLI. One binary, one source file (`src/main.zig`). Prefer the smallest 
 | argv | behavior |
 |---|---|
 | (none) | HTTPS GET `https://www.google.com/`; append JSONL sample |
-| `history` | 13-week samples/day heatmap |
+| `history` | 7-day samples/hour heatmap |
+| `history --daily` | 13-week samples/day heatmap |
 | `history --table` | dump `history.jsonl` |
 | `stats` | latency + download_bps percentiles, last 30 days |
 
@@ -26,6 +27,7 @@ Zig 0.16 CLI. One binary, one source file (`src/main.zig`). Prefer the smallest 
 zig build
 ./zig-out/bin/netgraph
 ./zig-out/bin/netgraph history
+./zig-out/bin/netgraph history --daily
 ./zig-out/bin/netgraph history --table
 ./zig-out/bin/netgraph stats
 ```
