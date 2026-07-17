@@ -26,6 +26,7 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 
 ## Conventions
 
+- Always run `zig fmt` on changed Zig sources before every push. Formatting is mandatory; use `zig fmt --check .` to verify.
 - Target Zig **0.16** Io/`std.process.Init` APIs — do not regress to 0.13/0.14 patterns.
 - HTTP via `std.http.Client` only. No process spawn for probes.
 - Latency = time to response head; download speed = decompressed body bytes / body transfer time.
@@ -37,6 +38,8 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 ## Verify
 
 ```bash
+zig fmt .
+zig fmt --check .
 zig build
 ./zig-out/bin/netgraph
 ./zig-out/bin/netgraph --auto --freq 15m
