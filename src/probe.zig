@@ -67,12 +67,15 @@ fn runCycle(gpa: std.mem.Allocator, io: Io, client: *http.Client, uri: std.Uri) 
     while (attempt <= max_attempts) : (attempt += 1) {
         const result = attemptOnce(gpa, io, client, uri) catch |err| {
             const wall = Io.Clock.Timestamp.now(io, .real);
-            var ts_buf: [32]u8 = undefined;
-            const ts = try history_store.formatUtcIso(&ts_buf, wall.raw.toSeconds());
+            const utc_secs = wall.raw.toSeconds();
+            var utc_buf: [32]u8 = undefined;
+            const utc_ts = try history_store.formatUtcIso(&utc_buf, utc_secs);
+            var local_buf: [32]u8 = undefined;
+            const local_ts = try history_store.formatLocalIso(&local_buf, io, gpa, utc_secs);
             const err_name = @errorName(err);
 
-            try history_store.appendErr(io, ts, err_name, attempt);
-            try printFail(io, ts, attempt, err_name);
+            try history_store.appendErr(io, utc_ts, err_name, attempt);
+            try printFail(io, local_ts, attempt, err_name);
 
             if (attempt == max_attempts) {
                 std.log.err("probe failed after {d} attempts: {s}", .{ max_attempts, err_name });
@@ -86,11 +89,14 @@ fn runCycle(gpa: std.mem.Allocator, io: Io, client: *http.Client, uri: std.Uri) 
         };
 
         const wall = Io.Clock.Timestamp.now(io, .real);
-        var ts_buf: [32]u8 = undefined;
-        const ts = try history_store.formatUtcIso(&ts_buf, wall.raw.toSeconds());
+        const utc_secs = wall.raw.toSeconds();
+        var utc_buf: [32]u8 = undefined;
+        const utc_ts = try history_store.formatUtcIso(&utc_buf, utc_secs);
+        var local_buf: [32]u8 = undefined;
+        const local_ts = try history_store.formatLocalIso(&local_buf, io, gpa, utc_secs);
 
-        try history_store.appendOk(io, ts, result.latency_ms, result.download_bps);
-        try printOk(io, ts, result);
+        try history_store.appendOk(io, utc_ts, result.latency_ms, result.download_bps);
+        try printOk(io, local_ts, result);
         return;
     }
 }

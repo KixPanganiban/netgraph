@@ -3,7 +3,7 @@ const probe = @import("probe.zig");
 const history = @import("history.zig");
 const stats = @import("stats.zig");
 
-const usage = "usage: netgraph [--auto --freq <Ns|Nm|Nh>] | netgraph history [--daily|--table] | netgraph stats";
+const usage = "usage: netgraph [--auto --freq <Ns|Nm|Nh>] | netgraph history [--hourly|--daily|--table] | netgraph stats";
 
 pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();

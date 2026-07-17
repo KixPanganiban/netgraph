@@ -10,13 +10,14 @@ Requires Zig 0.16+.
 zig build
 ./zig-out/bin/netgraph              # probe; appends to history.jsonl
 ./zig-out/bin/netgraph --auto --freq 15m
-./zig-out/bin/netgraph history      # hourly activity graph (last 7 days)
+./zig-out/bin/netgraph history      # hourly activity graph (last 7 days, local time)
+./zig-out/bin/netgraph history --hourly
 ./zig-out/bin/netgraph history --daily
 ./zig-out/bin/netgraph history --table
 ./zig-out/bin/netgraph stats        # mean/median/max/p90/p95 (last 30 days)
 ```
 
-Samples land in `history.jsonl` (cwd). Success lines: `ts`, `latency_ms` (TTFB), `download_bps`. Failure lines: `ts`, `err`, `attempt`. The default probe retries up to 3 times with jittered backoff and logs each failed attempt.
+Samples land in `history.jsonl` (cwd) with UTC timestamps. Success lines: `ts`, `latency_ms` (TTFB), `download_bps`. Failure lines: `ts`, `err`, `attempt`. TUI output shows local time. The default probe retries up to 3 times with jittered backoff and logs each failed attempt.
 
 ## Development
 

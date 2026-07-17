@@ -5,22 +5,30 @@ const history_store = @import("history_store.zig");
 const tui = @import("tui.zig");
 
 const weeks_shown = 13;
-const hourly_days_shown = 7;
+const default_hourly_days: u32 = 7;
+const focused_hourly_days: u32 = 3;
 
 pub fn run(gpa: std.mem.Allocator, io: Io, args: []const []const u8) !void {
     var table = false;
     var daily = false;
+    var hourly = false;
     for (args) |a| {
         if (std.mem.eql(u8, a, "--table")) {
             table = true;
         } else if (std.mem.eql(u8, a, "--daily")) {
             daily = true;
+        } else if (std.mem.eql(u8, a, "--hourly")) {
+            hourly = true;
         } else {
             std.log.err("unknown history flag: {s}", .{a});
             std.process.exit(2);
         }
     }
-    if (table) try runTable(gpa, io) else if (daily) try runDaily(gpa, io) else try runHourly(gpa, io);
+    if (@as(u2, @intFromBool(table)) + @as(u2, @intFromBool(daily)) + @as(u2, @intFromBool(hourly)) > 1) {
+        std.log.err("history flags --table, --daily, and --hourly are mutually exclusive", .{});
+        std.process.exit(2);
+    }
+    if (table) try runTable(gpa, io) else if (daily) try runDaily(gpa, io) else if (hourly) try runHourly(gpa, io, focused_hourly_days, true) else try runHourly(gpa, io, default_hourly_days, false);
 }
 
 fn runTable(gpa: std.mem.Allocator, io: Io) !void {
@@ -31,19 +39,21 @@ fn runTable(gpa: std.mem.Allocator, io: Io) !void {
     var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
     const w = &stdout.interface;
 
-    try w.print("{s:<22} {s:<6} {s:>12} {s:>14} {s}\n", .{ "timestamp", "status", "latency_ms", "download_bps", "detail" });
-    try w.print("{s:-<22} {s:-<6} {s:-<12} {s:-<14} {s:-<24}\n", .{ "", "", "", "", "" });
+    try w.print("{s:<19} {s:<6} {s:>12} {s:>14} {s}\n", .{ "timestamp", "status", "latency_ms", "download_bps", "detail" });
+    try w.print("{s:-<19} {s:-<6} {s:-<12} {s:-<14} {s:-<24}\n", .{ "", "", "", "", "" });
     for (samples) |s| {
+        var local_buf: [32]u8 = undefined;
+        const local_ts = try history_store.formatLocalIsoFromTs(&local_buf, io, gpa, s.ts);
         if (s.isOk()) {
-            try w.print("{s:<22} {s:<6} {d:>12.1} {d:>14.0}\n", .{
-                s.ts,
+            try w.print("{s:<19} {s:<6} {d:>12.1} {d:>14.0}\n", .{
+                local_ts,
                 "ok",
                 s.latency_ms orelse 0,
                 s.download_bps orelse 0,
             });
         } else {
-            try w.print("{s:<22} {s:<6} {s:>12} {s:>14} {s} attempt={d}\n", .{
-                s.ts,
+            try w.print("{s:<19} {s:<6} {s:>12} {s:>14} {s} attempt={d}\n", .{
+                local_ts,
                 "FAIL",
                 "-",
                 "-",
@@ -56,23 +66,28 @@ fn runTable(gpa: std.mem.Allocator, io: Io) !void {
     try w.flush();
 }
 
-fn runHourly(gpa: std.mem.Allocator, io: Io) !void {
+fn runHourly(gpa: std.mem.Allocator, io: Io, days_shown: u32, label_every_hour: bool) !void {
     const samples = try history_store.load(gpa, io);
     defer history_store.free(gpa, samples);
 
     const now_secs = Io.Clock.Timestamp.now(io, .real).raw.toSeconds();
-    const today = (epoch.EpochSeconds{ .secs = @intCast(@max(now_secs, 0)) }).getEpochDay().day;
-    const start_day: u47 = if (today + 1 >= hourly_days_shown) today + 1 - hourly_days_shown else 0;
+    const today = (try history_store.localPartsFromUtcSecs(io, gpa, now_secs)).epochDay();
+    const start_day: u47 = if (today + 1 >= days_shown) today + 1 - days_shown else 0;
 
-    var counts: [hourly_days_shown * 24]u32 = .{0} ** (hourly_days_shown * 24);
-    var fails: [hourly_days_shown * 24]bool = .{false} ** (hourly_days_shown * 24);
+    const cell_count: usize = days_shown * 24;
+    var counts = try gpa.alloc(u32, cell_count);
+    defer gpa.free(counts);
+    @memset(counts, 0);
+    var fails = try gpa.alloc(bool, cell_count);
+    defer gpa.free(fails);
+    @memset(fails, false);
+
     for (samples) |s| {
         const secs = history_store.parseIsoToSecs(s.ts) orelse continue;
-        const es: epoch.EpochSeconds = .{ .secs = secs };
-        const day = es.getEpochDay().day;
+        const local = try history_store.localPartsFromUtcSecs(io, gpa, @intCast(secs));
+        const day = local.epochDay();
         if (day < start_day or day > today) continue;
-        const hour: u32 = es.getDaySeconds().getHoursIntoDay();
-        const idx: usize = @intCast((day - start_day) * 24 + hour);
+        const idx: usize = @intCast((day - start_day) * 24 + local.hour);
         counts[idx] += 1;
         if (!s.isOk()) fails[idx] = true;
     }
@@ -81,11 +96,11 @@ fn runHourly(gpa: std.mem.Allocator, io: Io) !void {
     var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
     const w = &stdout.interface;
 
-    try w.print("netgraph activity (last {d} days, samples/hour)\n\n", .{hourly_days_shown});
+    try w.print("netgraph activity (last {d} days, samples/hour, local time)\n\n", .{days_shown});
 
     try w.writeAll("    ");
     var day_i: u32 = 0;
-    while (day_i < hourly_days_shown) : (day_i += 1) {
+    while (day_i < days_shown) : (day_i += 1) {
         const abs_day = start_day + day_i;
         const md = (epoch.EpochDay{ .day = abs_day }).calculateYearDay().calculateMonthDay();
         try w.print("{d:0>2} ", .{md.day_index + 1});
@@ -94,9 +109,9 @@ fn runHourly(gpa: std.mem.Allocator, io: Io) !void {
 
     var hour: u32 = 0;
     while (hour < 24) : (hour += 1) {
-        if (hour % 3 == 0) try w.print("{d:0>2}  ", .{hour}) else try w.writeAll("    ");
+        if (label_every_hour or hour % 3 == 0) try w.print("{d:0>2}  ", .{hour}) else try w.writeAll("    ");
         var day: u32 = 0;
-        while (day < hourly_days_shown) : (day += 1) {
+        while (day < days_shown) : (day += 1) {
             const idx: usize = day * 24 + hour;
             try w.print("{s}  ", .{tui.cellGlyph(counts[idx], fails[idx])});
         }
@@ -111,7 +126,7 @@ fn runDaily(gpa: std.mem.Allocator, io: Io) !void {
     defer history_store.free(gpa, samples);
 
     const now_secs = Io.Clock.Timestamp.now(io, .real).raw.toSeconds();
-    const today = (epoch.EpochSeconds{ .secs = @intCast(@max(now_secs, 0)) }).getEpochDay().day;
+    const today = (try history_store.localPartsFromUtcSecs(io, gpa, now_secs)).epochDay();
     const days_total: u32 = weeks_shown * 7;
     const start_day: u47 = if (today + 1 >= days_total) today + 1 - days_total else 0;
 
@@ -119,7 +134,7 @@ fn runDaily(gpa: std.mem.Allocator, io: Io) !void {
     var fails: [weeks_shown * 7]bool = .{false} ** (weeks_shown * 7);
     for (samples) |s| {
         const secs = history_store.parseIsoToSecs(s.ts) orelse continue;
-        const day = (epoch.EpochSeconds{ .secs = secs }).getEpochDay().day;
+        const day = (try history_store.localPartsFromUtcSecs(io, gpa, @intCast(secs))).epochDay();
         if (day < start_day or day > today) continue;
         const idx: usize = @intCast(day - start_day);
         counts[idx] += 1;
@@ -130,7 +145,7 @@ fn runDaily(gpa: std.mem.Allocator, io: Io) !void {
     var stdout: Io.File.Writer = .init(.stdout(), io, &out_buf);
     const w = &stdout.interface;
 
-    try w.print("netgraph activity (last {d} weeks, samples/day)\n\n", .{weeks_shown});
+    try w.print("netgraph activity (last {d} weeks, samples/day, local time)\n\n", .{weeks_shown});
 
     const labels = [_][]const u8{ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
     const start_weekday = tui.weekdayMonday0(start_day);

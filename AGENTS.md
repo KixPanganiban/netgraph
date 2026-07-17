@@ -19,9 +19,10 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 |---|---|
 | (none) | HTTPS GET `https://www.google.com/`; 3 tries w/ jittered backoff; append ok/fail JSONL samples |
 | `--auto --freq <Ns|Nm|Nh>` | probe forever at the given interval; Ctrl+C to stop |
-| `history` | 7-day samples/hour heatmap |
-| `history --daily` | 13-week samples/day heatmap |
-| `history --table` | dump `history.jsonl` |
+| `history` | 7-day samples/hour heatmap (local time) |
+| `history --hourly` | 3-day samples/hour heatmap, every hour labeled (local time) |
+| `history --daily` | 13-week samples/day heatmap (local time) |
+| `history --table` | dump `history.jsonl` (local time) |
 | `stats` | latency + download_bps percentiles, last 30 days |
 
 ## Conventions
@@ -33,6 +34,7 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 - Probe retries: 3 attempts, full-jitter backoff (`random(0, 500ms * 2^(attempt-1))`) between failures; every failed attempt is appended to `history.jsonl` and printed; exit 1 if all fail.
 - Fail loud. No silent fallbacks on network/parse/IO errors.
 - Keep the surface area flat: no new modules/deps unless the change clearly needs them.
+- TUI timestamps and heatmap buckets use local time; `history.jsonl` still stores UTC (`...Z`).
 - `history.jsonl` is runtime state (cwd). Never commit it.
 
 ## Verify
@@ -44,6 +46,7 @@ zig build
 ./zig-out/bin/netgraph
 ./zig-out/bin/netgraph --auto --freq 15m
 ./zig-out/bin/netgraph history
+./zig-out/bin/netgraph history --hourly
 ./zig-out/bin/netgraph history --daily
 ./zig-out/bin/netgraph history --table
 ./zig-out/bin/netgraph stats
