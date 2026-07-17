@@ -1,0 +1,26 @@
+# netgraph
+
+CLI that probes `https://www.google.com/` over HTTPS and keeps a local sample history.
+
+## Quick Start
+
+Requires Zig 0.16+.
+
+```bash
+zig build
+./zig-out/bin/netgraph              # probe; appends to history.jsonl
+./zig-out/bin/netgraph history      # terminal activity graph
+./zig-out/bin/netgraph history --table
+./zig-out/bin/netgraph stats        # mean/median/max/p90/p95 (last 30 days)
+```
+
+Samples land in `history.jsonl` (cwd). Each line: `ts`, `latency_ms` (TTFB), `download_bps` (body bytes / transfer time).
+
+## Development
+
+```bash
+zig build            # build → zig-out/bin/netgraph
+zig build run -- history --table
+```
+
+Single source file: `src/main.zig`. Uses `std.http.Client` (no curl). `history.jsonl` and build artifacts are gitignored.
