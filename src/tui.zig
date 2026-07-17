@@ -18,6 +18,11 @@ pub fn levelGlyph(count: u32) []const u8 {
     return "█";
 }
 
+pub fn cellGlyph(count: u32, has_failure: bool) []const u8 {
+    if (has_failure) return "X";
+    return levelGlyph(count);
+}
+
 pub fn weekdayMonday0(epoch_day: u47) u3 {
     // 1970-01-01 was Thursday. Monday=0 => Thu=3.
     return @intCast(@mod(@as(i64, @intCast(epoch_day)) + 3, 7));
@@ -41,7 +46,7 @@ pub fn monthAbbrev(m: epoch.Month) []const u8 {
 }
 
 pub fn printLegend(w: *Io.Writer) !void {
-    try w.print("\nless {s} {s} {s} {s} more\n", .{
+    try w.print("\nless {s} {s} {s} {s} more  X=fail\n", .{
         levelGlyph(0),
         levelGlyph(1),
         levelGlyph(2),

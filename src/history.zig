@@ -65,6 +65,7 @@ fn runHourly(gpa: std.mem.Allocator, io: Io) !void {
     const start_day: u47 = if (today + 1 >= hourly_days_shown) today + 1 - hourly_days_shown else 0;
 
     var counts: [hourly_days_shown * 24]u32 = .{0} ** (hourly_days_shown * 24);
+    var fails: [hourly_days_shown * 24]bool = .{false} ** (hourly_days_shown * 24);
     for (samples) |s| {
         const secs = history_store.parseIsoToSecs(s.ts) orelse continue;
         const es: epoch.EpochSeconds = .{ .secs = secs };
@@ -73,6 +74,7 @@ fn runHourly(gpa: std.mem.Allocator, io: Io) !void {
         const hour: u32 = es.getDaySeconds().getHoursIntoDay();
         const idx: usize = @intCast((day - start_day) * 24 + hour);
         counts[idx] += 1;
+        if (!s.isOk()) fails[idx] = true;
     }
 
     var out_buf: [4096]u8 = undefined;
@@ -96,7 +98,7 @@ fn runHourly(gpa: std.mem.Allocator, io: Io) !void {
         var day: u32 = 0;
         while (day < hourly_days_shown) : (day += 1) {
             const idx: usize = day * 24 + hour;
-            try w.print("{s}  ", .{tui.levelGlyph(counts[idx])});
+            try w.print("{s}  ", .{tui.cellGlyph(counts[idx], fails[idx])});
         }
         try w.writeAll("\n");
     }
@@ -114,12 +116,14 @@ fn runDaily(gpa: std.mem.Allocator, io: Io) !void {
     const start_day: u47 = if (today + 1 >= days_total) today + 1 - days_total else 0;
 
     var counts: [weeks_shown * 7]u32 = .{0} ** (weeks_shown * 7);
+    var fails: [weeks_shown * 7]bool = .{false} ** (weeks_shown * 7);
     for (samples) |s| {
         const secs = history_store.parseIsoToSecs(s.ts) orelse continue;
         const day = (epoch.EpochSeconds{ .secs = secs }).getEpochDay().day;
         if (day < start_day or day > today) continue;
         const idx: usize = @intCast(day - start_day);
         counts[idx] += 1;
+        if (!s.isOk()) fails[idx] = true;
     }
 
     var out_buf: [2048]u8 = undefined;
@@ -135,14 +139,19 @@ fn runDaily(gpa: std.mem.Allocator, io: Io) !void {
     const cols = (cells + 6) / 7;
 
     var grid: [7][weeks_shown + 1]u32 = undefined;
+    var fail_grid: [7][weeks_shown + 1]bool = undefined;
     for (&grid) |*row| @memset(std.mem.asBytes(row), 0);
+    for (&fail_grid) |*row| @memset(std.mem.asBytes(row), 0);
 
     var d: u32 = 0;
     while (d < days_total) : (d += 1) {
         const abs_day = start_day + d;
         const wd = tui.weekdayMonday0(abs_day);
         const week: usize = @intCast((pad + d) / 7);
-        if (week < cols) grid[wd][week] = counts[d];
+        if (week < cols) {
+            grid[wd][week] = counts[d];
+            fail_grid[wd][week] = fails[d];
+        }
     }
 
     try w.writeAll("    ");
@@ -166,7 +175,7 @@ fn runDaily(gpa: std.mem.Allocator, io: Io) !void {
         if (row % 2 == 0) try w.print("{s:<4}", .{labels[row]}) else try w.writeAll("    ");
         var col: usize = 0;
         while (col < cols) : (col += 1) {
-            try w.print("{s} ", .{tui.levelGlyph(grid[row][col])});
+            try w.print("{s} ", .{tui.cellGlyph(grid[row][col], fail_grid[row][col])});
         }
         try w.writeAll("\n");
     }
