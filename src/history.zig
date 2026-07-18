@@ -12,13 +12,31 @@ pub fn run(gpa: std.mem.Allocator, io: Io, args: []const []const u8) !void {
     var table = false;
     var daily = false;
     var hourly = false;
-    for (args) |a| {
+    var days: ?u32 = null;
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const a = args[i];
         if (std.mem.eql(u8, a, "--table")) {
             table = true;
         } else if (std.mem.eql(u8, a, "--daily")) {
             daily = true;
         } else if (std.mem.eql(u8, a, "--hourly")) {
             hourly = true;
+        } else if (std.mem.eql(u8, a, "--days")) {
+            i += 1;
+            if (i >= args.len) {
+                std.log.err("--days requires a positive integer", .{});
+                std.process.exit(2);
+            }
+            const n = std.fmt.parseInt(u32, args[i], 10) catch {
+                std.log.err("invalid --days '{s}' (expected positive integer)", .{args[i]});
+                std.process.exit(2);
+            };
+            if (n == 0) {
+                std.log.err("--days must be a positive integer", .{});
+                std.process.exit(2);
+            }
+            days = n;
         } else {
             std.log.err("unknown history flag: {s}", .{a});
             std.process.exit(2);
@@ -28,7 +46,19 @@ pub fn run(gpa: std.mem.Allocator, io: Io, args: []const []const u8) !void {
         std.log.err("history flags --table, --daily, and --hourly are mutually exclusive", .{});
         std.process.exit(2);
     }
-    if (table) try runTable(gpa, io) else if (daily) try runDaily(gpa, io) else if (hourly) try runHourly(gpa, io, focused_hourly_days, true) else try runHourly(gpa, io, default_hourly_days, false);
+    if (days != null and !hourly) {
+        std.log.err("--days is only valid with --hourly", .{});
+        std.process.exit(2);
+    }
+    if (table) {
+        try runTable(gpa, io);
+    } else if (daily) {
+        try runDaily(gpa, io);
+    } else if (hourly) {
+        try runHourly(gpa, io, days orelse focused_hourly_days, true);
+    } else {
+        try runHourly(gpa, io, default_hourly_days, false);
+    }
 }
 
 fn runTable(gpa: std.mem.Allocator, io: Io) !void {

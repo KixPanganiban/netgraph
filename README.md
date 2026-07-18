@@ -12,6 +12,7 @@ zig build
 ./zig-out/bin/netgraph --auto --freq 15m
 ./zig-out/bin/netgraph history      # hourly activity graph (last 7 days, local time)
 ./zig-out/bin/netgraph history --hourly
+./zig-out/bin/netgraph history --hourly --days 5
 ./zig-out/bin/netgraph history --daily
 ./zig-out/bin/netgraph history --table
 ./zig-out/bin/netgraph stats        # mean/median/max/p90/p95 (last 30 days)

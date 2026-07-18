@@ -21,6 +21,7 @@ Zig 0.16 CLI. One binary; commands and shared helpers under `src/`. Prefer the s
 | `--auto --freq <Ns|Nm|Nh>` | probe forever at the given interval; Ctrl+C to stop |
 | `history` | 7-day samples/hour heatmap (local time) |
 | `history --hourly` | 3-day samples/hour heatmap, every hour labeled (local time) |
+| `history --hourly --days N` | same as `--hourly` over the last N days (N ≥ 1) |
 | `history --daily` | 13-week samples/day heatmap (local time) |
 | `history --table` | dump `history.jsonl` (local time) |
 | `stats` | latency + download_bps percentiles, last 30 days |
@@ -47,6 +48,7 @@ zig build
 ./zig-out/bin/netgraph --auto --freq 15m
 ./zig-out/bin/netgraph history
 ./zig-out/bin/netgraph history --hourly
+./zig-out/bin/netgraph history --hourly --days 5
 ./zig-out/bin/netgraph history --daily
 ./zig-out/bin/netgraph history --table
 ./zig-out/bin/netgraph stats
